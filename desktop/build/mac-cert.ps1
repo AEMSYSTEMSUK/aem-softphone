@@ -36,8 +36,10 @@ if (-not (Test-Path $key)) { throw "$key is missing - the .cer only works with t
 $pem = Join-Path $dir 'developerid.pem'; $p12 = Join-Path $dir 'developerid.p12'
 & $openssl x509 -inform DER -in $cer.FullName -out $pem; if ($LASTEXITCODE) { throw 'could not read the .cer' }
 $pw = -join ((48..57) + (65..90) + (97..122) | Get-Random -Count 32 | ForEach-Object { [char]$_ })
-& $openssl pkcs12 -export -legacy -inkey $key -in $pem -out $p12 -name 'Developer ID Application: AEM SYSTEMS (YORKSHIRE) LTD' -passout "pass:$pw"
-if ($LASTEXITCODE) { & $openssl pkcs12 -export -inkey $key -in $pem -out $p12 -passout "pass:$pw"; if ($LASTEXITCODE) { throw 'openssl pkcs12 failed' } }
+# 3DES + SHA1 MAC = the .p12 format macOS's keychain import always accepts. Spelled out instead of -legacy because Git's
+# openssl can't load the legacy provider (6 Dec: "unable to load provider legacy"); 3DES is in the default provider.
+& $openssl pkcs12 -export -inkey $key -in $pem -out $p12 -name 'Developer ID Application: AEM SYSTEMS (YORKSHIRE) LTD' -keypbe PBE-SHA1-3DES -certpbe PBE-SHA1-3DES -macalg sha1 -passout "pass:$pw"
+if ($LASTEXITCODE) { throw 'openssl pkcs12 failed' }
 [Convert]::ToBase64String([IO.File]::ReadAllBytes($p12)) | Set-Clipboard
 Write-Host '1/2  Clipboard = MAC_CERT_P12_B64. In GitHub: New repository secret, name MAC_CERT_P12_B64, paste, Add secret.' -ForegroundColor Cyan
 Read-Host 'Press Enter when that is saved'
