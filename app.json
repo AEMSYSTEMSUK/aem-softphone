@@ -12,6 +12,7 @@
       "infoPlist": {
         "NSMicrophoneUsageDescription": "The One MSP Phone uses the microphone for calls.",
         "NSContactsUsageDescription": "The One MSP Phone searches your contacts so you can call them.",
+        "ITSAppUsesNonExemptEncryption": false,
         "UIBackgroundModes": [
           "audio",
           "voip"

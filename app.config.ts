@@ -17,6 +17,8 @@ export default ({ config }: ConfigContext): ExpoConfig => {
       './plugins/withVoipPush', // iOS PushKit -> CallKit in native (Apple requires the CallKit report before JS runs)
       './plugins/withAndroidCallService', // Android: ring on the lock screen (full-screen intent + foreground service)
     ],
+    // IOS_BUILD_NUMBER = the TestFlight build number (GitHub run number in ios-testflight.yml); each upload needs a new one.
+    ios: { ...config.ios, ...(process.env.IOS_BUILD_NUMBER ? { buildNumber: process.env.IOS_BUILD_NUMBER } : {}) },
     android: { ...config.android, ...(gsf ? { googleServicesFile: gsf } : {}) },
     extra: { ...config.extra, ...(process.env.ONE_API_BASE ? { apiBase: process.env.ONE_API_BASE } : {}), pushAndroid: !!gsf },
   };
