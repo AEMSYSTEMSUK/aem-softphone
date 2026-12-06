@@ -12,7 +12,7 @@
 // 18 Nov 2026 (0.3.8): call assistant Copy buttons work (clipboard permission) and the end screen shows the transcript.
 // 0.3.9: maximise the call assistant for a full-page view (call sheet on the left); items show asked / partly / answered.
 // Still to do: keychain via safeStorage, auto-update.
-const { app, BrowserWindow, Menu, Tray, clipboard, desktopCapturer, globalShortcut, ipcMain, nativeImage, protocol, net, screen, session, shell } = require('electron');
+const { app, BrowserWindow, Menu, Tray, clipboard, desktopCapturer, globalShortcut, ipcMain, nativeImage, protocol, net, screen, session, shell, systemPreferences } = require('electron');
 const { execFile } = require('node:child_process');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -260,6 +260,8 @@ app.whenReady().then(() => {
     if (!String(request.frame?.url || '').startsWith('app://phone/__assist/')) { callback({}); return; } // only the call assistant
     desktopCapturer.getSources({ types: ['screen'] }).then((sources) => callback(sources[0] ? { video: sources[0], audio: 'loopback' } : {})).catch(() => callback({}));
   });
+  // 6 Dec 2026 (Mac build for Kellie): macOS asks once for the microphone; without it calls connect with no audio.
+  if (process.platform === 'darwin') systemPreferences.askForMediaAccess('microphone').catch(() => undefined);
   createWindow();
   createTray();
   app.on('activate', () => showWindow());

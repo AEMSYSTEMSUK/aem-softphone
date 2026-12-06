@@ -9,7 +9,8 @@
     "start": "electron .",
     "copy-dist": "node -e \"const fs=require('fs');fs.rmSync('dist',{recursive:true,force:true});fs.cpSync('../dist','dist',{recursive:true});fs.copyFileSync('../assets/desktop-icon.png','icon.png')\"",
     "dist:win": "npm run copy-dist && electron-builder --win nsis --publish never",
-    "dist:win:signed": "npm run copy-dist && electron-builder --win nsis --publish never --config electron-builder.signed.js"
+    "dist:win:signed": "npm run copy-dist && electron-builder --win nsis --publish never --config electron-builder.signed.js",
+    "dist:mac": "npm run copy-dist && electron-builder --mac dmg --universal --publish never"
   },
   "build": {
     "appId": "uk.co.aemsystems.theonemspphone.desktop",
@@ -32,6 +33,20 @@
     },
     "directories": {
       "output": "release"
+    },
+    "mac": {
+      "target": "dmg",
+      "icon": "icon.png",
+      "category": "public.app-category.business",
+      "hardenedRuntime": true,
+      "gatekeeperAssess": false,
+      "entitlements": "build/entitlements.mac.plist",
+      "entitlementsInherit": "build/entitlements.mac.plist",
+      "extendInfo": {
+        "NSMicrophoneUsageDescription": "The One MSP Phone uses the microphone for calls.",
+        "NSAudioCaptureUsageDescription": "The call assistant can capture this Mac's sound during a call."
+      },
+      "notarize": true
     }
   },
   "devDependencies": {

@@ -1,0 +1,70 @@
+# The One MSP Phone desktop app for macOS (6 Dec 2026, for Kellie). Run from Actions > "Mac desktop app" > Run workflow.
+# Builds a universal (Apple silicon + Intel) .dmg, signs it with the Developer ID Application certificate and notarises
+# it with Apple using the App Store Connect API key the iOS build already uses - so it opens without the
+# "unidentified developer" warning. Download the dmg from the run's Artifacts.
+#
+# Repository secrets (never commit):
+#   MAC_CERT_P12_B64   base64 of the Developer ID Application certificate + private key (.p12)
+#   MAC_CERT_PASSWORD  the .p12 password
+#   ASC_KEY_ID, ASC_ISSUER_ID, ASC_KEY_P8_B64   (already set for the iOS build) - used for notarisation
+# Untick "signed" for a quick unsigned test build (macOS will block it unless you right-click > Open) - never give that one out.
+name: Mac desktop app
+on:
+  workflow_dispatch:
+    inputs:
+      signed:
+        description: 'Sign + notarise (untick = unsigned test build)'
+        type: boolean
+        default: true
+permissions:
+  contents: read
+jobs:
+  dmg:
+    runs-on: macos-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, cache: npm }
+      - run: npm ci
+      - run: npm run export:web
+      - name: Desktop dependencies
+        working-directory: desktop
+        run: npm ci
+      - name: Signing + notarisation secrets
+        if: ${{ inputs.signed }}
+        env: { P12: '${{ secrets.MAC_CERT_P12_B64 }}', PW: '${{ secrets.MAC_CERT_PASSWORD }}', P8: '${{ secrets.ASC_KEY_P8_B64 }}', KID: '${{ secrets.ASC_KEY_ID }}', ISS: '${{ secrets.ASC_ISSUER_ID }}' }
+        run: |
+          if [ -z "$P12" ] || [ -z "$PW" ]; then echo "::error::Add MAC_CERT_P12_B64 and MAC_CERT_PASSWORD first (see the top of this file)"; exit 1; fi
+          if [ -z "$P8" ] || [ -z "$KID" ] || [ -z "$ISS" ]; then echo "::error::ASC_KEY_* secrets missing (notarisation)"; exit 1; fi
+          echo "$P8" | base64 -d > "$RUNNER_TEMP/asc.p8"
+          {
+            echo "CSC_LINK=$P12"
+            echo "CSC_KEY_PASSWORD=$PW"
+            echo "APPLE_API_KEY=$RUNNER_TEMP/asc.p8"
+            echo "APPLE_API_KEY_ID=$KID"
+            echo "APPLE_API_ISSUER=$ISS"
+          } >> "$GITHUB_ENV"
+      - name: Unsigned test build
+        if: ${{ !inputs.signed }}
+        run: echo "CSC_IDENTITY_AUTO_DISCOVERY=false" >> "$GITHUB_ENV"
+      - name: Build dmg
+        working-directory: desktop
+        run: |
+          if [ "${{ inputs.signed }}" = "true" ]; then npm run dist:mac; else npm run copy-dist && npx electron-builder --mac dmg --universal --publish never -c.mac.notarize=false; fi
+      - name: Check signature + notarisation
+        if: ${{ inputs.signed }}
+        working-directory: desktop/release
+        run: |
+          APP=$(find . -maxdepth 3 -name "*.app" -type d | head -1); echo "app: $APP"
+          codesign --verify --deep --strict --verbose=2 "$APP"
+          spctl --assess --type execute --verbose "$APP"
+          xcrun stapler validate "$APP"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: theonemsp-phone-mac
+          path: desktop/release/*.dmg
+          retention-days: 30
+      - name: Remove key
+        if: always()
+        run: rm -f "$RUNNER_TEMP/asc.p8"
