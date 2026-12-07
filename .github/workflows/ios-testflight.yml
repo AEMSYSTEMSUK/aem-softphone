@@ -51,12 +51,27 @@ jobs:
           set -o pipefail
           # Archive UNSIGNED: automatic signing at archive time wants an Apple Development profile, which needs a registered
           # device (run 1 failed: "Your team has no devices"). The export step below signs for App Store with a
-          # distribution certificate + profile (entitlements e.g. aps-environment come from that profile).
+          # distribution certificate + profile, but it KEEPS THE ENTITLEMENTS ALREADY IN THE APP - an unsigned archive has
+          # none, so build 2 shipped without aps-environment and iOS never gave it a VoIP push token (7 Dec). The next
+          # step ad-hoc signs the archived app with the prebuild entitlements file so export carries them through.
           xcodebuild -workspace "$WS" -scheme "$SCHEME" -configuration Release -destination 'generic/platform=iOS' \
             -archivePath "$RUNNER_TEMP/app.xcarchive" archive \
             DEVELOPMENT_TEAM="$APPLE_TEAM_ID" CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" > "$RUNNER_TEMP/archive.log" 2>&1 \
             || { echo "::group::errors"; grep -n -B2 -A6 "error:" "$RUNNER_TEMP/archive.log" | head -n 300; echo "::endgroup::"; tail -n 60 "$RUNNER_TEMP/archive.log"; exit 1; }
           tail -n 20 "$RUNNER_TEMP/archive.log"
+      - name: Put the entitlements into the archived app (push / VoIP)
+        run: |
+          set -e
+          ENT=$(ls ios/*/*.entitlements | head -1)
+          [ -n "$ENT" ] || { echo "::error::no .entitlements file from expo prebuild"; exit 1; }
+          echo "entitlements file: $ENT"; cat "$ENT"
+          grep -q "aps-environment" "$ENT" || { echo "::error::$ENT has no aps-environment (plugins/withVoipPush.js)"; exit 1; }
+          APP=$(ls -d "$RUNNER_TEMP"/app.xcarchive/Products/Applications/*.app | head -1)
+          # Sign nested frameworks first, then the app with the entitlements (ad-hoc; export re-signs for App Store).
+          find "$APP/Frameworks" -maxdepth 1 \( -name "*.framework" -o -name "*.dylib" \) -exec codesign --force --sign - {} \; 2>/dev/null || true
+          codesign --force --sign - --entitlements "$ENT" --generate-entitlement-der "$APP"
+          echo "archived app entitlements now:"; codesign -d --entitlements :- "$APP" 2>/dev/null | tee "$RUNNER_TEMP/ent.plist"
+          grep -q "aps-environment" "$RUNNER_TEMP/ent.plist" || { echo "::error::aps-environment still missing from the archived app"; exit 1; }
       - name: Export (and upload to TestFlight)
         env: { KID: '${{ secrets.ASC_KEY_ID }}', ISS: '${{ secrets.ASC_ISSUER_ID }}', UPLOAD: '${{ inputs.upload }}' }
         run: |
@@ -77,6 +92,11 @@ jobs:
             -exportOptionsPlist "$RUNNER_TEMP/ExportOptions.plist" \
             -allowProvisioningUpdates -authenticationKeyPath "$RUNNER_TEMP/asc.p8" -authenticationKeyID "$KID" -authenticationKeyIssuerID "$ISS" | tail -n 100
           echo "destination: $DEST (build $IOS_BUILD_NUMBER)"
+          if [ "$DEST" = "export" ]; then
+            cd "$RUNNER_TEMP" && rm -rf ipa && mkdir ipa && unzip -q export/*.ipa -d ipa
+            codesign -d --entitlements :- ipa/Payload/*.app 2>/dev/null | tee ipa-ent.plist
+            grep -q "aps-environment" ipa-ent.plist || { echo "::error::exported IPA has no aps-environment - push will not work"; exit 1; }
+          fi
       - uses: actions/upload-artifact@v4
         if: ${{ !inputs.upload }}
         with:
